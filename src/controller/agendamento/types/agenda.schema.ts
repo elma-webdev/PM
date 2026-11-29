@@ -5,6 +5,7 @@ export const criarAgendamentoSchema = z.object({
   pref_genero:z.int().optional(),
   modo_sessao: z.number().int().optional().default(0),
   psicologo_id: z.uuid("ID do psicólogo inválido.").optional().nullable(),
+  valor: z.string(),
   dataInicio: z.iso
     .datetime({
       offset: true,
@@ -31,7 +32,12 @@ export const criarPagamentoSchema = z.object({
 
 const apenasLetrasRegex = /^[\p{L}\s]+$/u;
 
-export const estado_schema=z.enum(EstadoAgendamento)
+
+export const estado_schema = z.object({
+  estado: z.enum(EstadoAgendamento, {
+    error: "Estado inválido. Os valores permitidos são: SOLICITADO, PENDENTE_PAGAMENTO, CONFIRMADO, RECUSADO, EXPIRADO, CANCELADO ou REMARCADO.",
+  }).optional(),
+});
 
 export const nome_schema=z
     .string()

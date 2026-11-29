@@ -5,40 +5,42 @@ import dotenv from "dotenv";
 import { EstadoAgendamento } from "../../../generated/prisma/enums.ts";
 import {  estado_schema, nome_schema, psicologo_id_schema } from "./types/agenda.schema.ts";
 import z from "zod";
+import { Prisma } from "../../../generated/prisma/client.ts";
 
 dotenv.config();
 
 export const filtrarAgendamentoPorEstado = async (req: Request, res:Response):Promise <any> => {
   try {
     
-    const estado = estado_schema.safeParse(req.body);
+    const estado = estado_schema.safeParse(req.query ?? {});
  
     if (!estado.success) {
       return res.status(400).json({
-        mensagem: estado.error?.message
+         message:"Erro de validacao",
+        errors:z.flattenError(estado.error).fieldErrors
+       
       });
     }
-    const estadoValido=estado.data
+    const estado_agendamento=estado.data.estado
+     const whereClause = estado_agendamento ? { estado: estado_agendamento} : {};
    
     const agendamentos = await prisma.agendamento.findMany({
-      where: {
-        estado:estadoValido
-      },
-       include:{
-        psicologo:{
-          include:{
-            user:{
+      where: whereClause,
+       include: {
+        psicologo: {
+          select: {
+            nbi: true,
+            user: {
               select: {
-              id: true,
-              nome: true,
-              sobrenome: true,
-              photo: true,
-              email: true,
-                      }
-            }
-          }
-        }
+                nome: true,
+                sobrenome: true,
+                photo: true,
+                email: true,
+        },
       },
+    },
+  },
+},
       orderBy: {
         dataInicio: "asc"
       }
@@ -65,6 +67,7 @@ export const filtrarAgendamentoPorEstado = async (req: Request, res:Response):Pr
 
 export const filtrarAgendamentoPorNomePsicologo = async (req: Request, res:Response):Promise <any> => {
   try {
+    console.log(req.query)
     const nome = nome_schema.safeParse(req.query)
 
     if (!nome.success){

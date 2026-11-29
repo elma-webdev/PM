@@ -13,10 +13,39 @@ export const criarAgendamento = async (req: Request, res: Response): Promise<any
     if (!paciente_id) {
       throw new Unauthorized("Utilizador não autenticado.");
     }
-    //console.log("Tipo de req.body:", typeof req.body, paciente_id);
 
     if (!paciente_id.success){
        return res.status(400).json(paciente_id.error.message)
+    }
+
+
+    const agendamentoAtivo = await prisma.agendamento.findFirst({
+      where: {
+        paciente_id: paciente_id.data,
+        OR: [
+          {
+            estado: {
+              in: [
+                EstadoAgendamento.SOLICITADO,
+                EstadoAgendamento.CONFIRMADO,
+                EstadoAgendamento.REMARCADO,
+              ],
+            },
+          },
+          {
+            estado: EstadoAgendamento.PENDENTE_PAGAMENTO,
+            OR: [
+              { expiracaoReserva: { gt: new Date() } },
+            ],
+          },
+        ],
+      },
+    });
+
+    if(agendamentoAtivo){
+      throw new Conflict(
+    "Este paciente já possui um agendamento ativo ou em andamento.",
+  );
     }
 
     const dadosValidos = criarAgendamentoSchema.safeParse(req.body);
@@ -26,12 +55,15 @@ export const criarAgendamento = async (req: Request, res: Response): Promise<any
       message:"Erro de validacao",
       errors:z.flattenError(dadosValidos.error).fieldErrors
     })
+
     }
-    const {dataInicio,duracaoMinutos,modo_sessao,pref_genero, psicologo_id}=dadosValidos.data
+
+    const {dataInicio,duracaoMinutos,modo_sessao,pref_genero, psicologo_id, valor}=dadosValidos.data
 
     const dataFim = calcularDataFim(dataInicio, duracaoMinutos);
 
     const horarioValido = validarHorarioAtendimento(dataInicio, dataFim);
+
     if (!horarioValido.valido) {
       return res.status(400).json({
         mensagem: horarioValido.mensagem,
@@ -114,12 +146,15 @@ export const criarAgendamento = async (req: Request, res: Response): Promise<any
         paciente_id: paciente_id.data,
         dataInicio: dataInicio,
         dataFim,
+        valor,
         duracaoMinutos: duracaoMinutos,
         estado: EstadoAgendamento.SOLICITADO,
       },
       include: {
         psicologo: {
-          include: {
+          select: {
+            numero_ordem: true,
+            nbi:true,
             user:{
               select:{
                 email:true,

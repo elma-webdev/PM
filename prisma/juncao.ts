@@ -3,11 +3,11 @@ import { prisma } from "../lib/prisma.ts";
 
 async function main() {
 
-    const id_psicologo=await prisma.psicologo.findMany()
-    const id_paciente=await prisma.paciente.findMany()
+    const deleteTable=await prisma.pagamento.deleteMany({})
+    //const id_paciente=await prisma.paciente.findMany()
  
-    console.table(id_paciente)
-    console.table(id_psicologo)
+    //console.table(id_paciente)
+    console.table(deleteTable)
 }
 
 main()

@@ -9,8 +9,10 @@ import { sessionRouter } from "./session.route.js";
 import { postRouter } from "./post.routes.js";
 import { adminRouter } from "./admin.routes.js";
 import { psyRouter } from "./psicologos.routes.js";
+import paymentRouter from "./pagamento.route.ts";
 
 const globalRouter=Router();
+globalRouter.use(paymentRouter)
 
 globalRouter.use(adminRouter);
 globalRouter.use(loginRouter);
@@ -22,5 +24,6 @@ globalRouter.use(avaliacaoRouter);
 globalRouter.use(logRouter); 
 globalRouter.use(triagemRouter); 
 globalRouter.use(sessionRouter);
+
 
 export {globalRouter};

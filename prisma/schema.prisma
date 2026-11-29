@@ -143,7 +143,7 @@ model Pagamento {
   agendamento_id String 
   agendamento Agendamento @relation(fields: [agendamento_id], references: [agendamento_id], onDelete: Restrict)
 
-  valor Decimal @db.Decimal(10, 2)
+  valor String?
 
   estado EstadoPagamento @default(PENDENTE)
 

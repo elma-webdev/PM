@@ -8,8 +8,6 @@ const client_secret="0bvWKcEcXwJ3qRSMap2uT78nmW60TO9m"
 const secret_token="yZos4i6eSoSbpHON-Jhvgw"
 
 
-
-
 interface ZoomMeetingResponse {
   id: number;
   join_url: string;

@@ -12,19 +12,10 @@ export const aprovarSolicitacaoAgendamento = async (
   res: Response
 ): Promise<any> => {
   try {
-    
+    const expiracaoReserva = new Date(Date.now() + 0.5 * 60 * 60 * 1000);
+
+   
     const validacao_agendamento = idParamSchema.safeParse(req.params.agendamento_id);
-  
-    const observacao = observacaoSchema.safeParse(req.body ?? {});
-    
-      if (!observacao.success) {
-      return res.status(400).json({
-        message: "Parâmetro inválido.",
-        erros: z.flattenError(observacao.error).fieldErrors,
-      });
-    }
-
-
     if (!validacao_agendamento.success) {
       return res.status(400).json({
         message: "Parâmetro inválido.",
@@ -32,13 +23,21 @@ export const aprovarSolicitacaoAgendamento = async (
       });
     }
 
+    const observacao = observacaoSchema.safeParse(req.body ?? {});
+    if (!observacao.success) {
+      return res.status(400).json({
+        message: "Parâmetro inválido.",
+        erros: z.flattenError(observacao.error).fieldErrors,
+      });
+    }
+
     const id = validacao_agendamento.data;
 
     const agendamento = await prisma.agendamento.findUnique({
-      where: { agendamento_id:id },
+      where: { agendamento_id: id },
       include: {
-        paciente:true,
-        psicologo: true
+        paciente: true,
+        psicologo: true,
       },
     });
 
@@ -50,37 +49,57 @@ export const aprovarSolicitacaoAgendamento = async (
 
     if (agendamento.estado !== EstadoAgendamento.SOLICITADO) {
       throw new BadRequest(
-        `Não é possível alterar o estado. O agendamento encontra-se atualmente como '${agendamento.estado}'.`,
-    );
+        `Não é possível alterar o estado. O agendamento nao se encontra atualmente como solicitado.`
+      );
     }
 
-    let psicologoParaAtribuir: string | undefined;
+    if (!agendamento.dataInicio || !agendamento.dataFim) {
+      throw new BadRequest("O agendamento não possui data de início ou data de fim definida.");
+    }
 
-    // 1. Sem psicologo_id nem pref_genero: secretaria pode passar psicologo_id via req.body
-    if (!agendamento.psicologo_id && !agendamento.pref_genero) {
+    const includePadrao = {
+      paciente: {
+        include: {
+          user: {
+            select: { id: true, nome: true, sobrenome: true, email: true },
+          },
+        },
+      },
+      psicologo: {
+        select: {
+          numero_ordem: true,
+          nbi:true,
+          user: {
+            select: { id: true, nome: true, sobrenome: true, email: true },
+          },
+        },
+      },
+      pagamentos: true,
+      sessao: true,
+    };
 
-       if(req.body?.psicologo_id){
+    // Caso 1: Sem psicologo_id definido -> exige psicologo_id no body
+    if (!agendamento.psicologo_id  && !agendamento.pref_genero) {
+      if (!req.body?.psicologo_id) {
         throw new BadRequest(
-          "Este agendamento não possui psicólogo. Informe um psicologo válido para aprovar."
+          "Este agendamento não possui psicólogo. Informe um psicólogo válido para aprovar."
         );
-       } 
+      }
 
-      const psicologo_id = idParamSchema.safeParse(req.body.psicologo_id)
-
-        if(!psicologo_id.success){
-            return res.status(400).json(psicologo_id.error.message)
-        }
+      const psicologoValidado = idParamSchema.safeParse(req.body.psicologo_id);
+      if (!psicologoValidado.success) {
+        return res.status(400).json({
+          message: "ID de psicólogo inválido.",
+          erros: z.flattenError(psicologoValidado.error).fieldErrors,
+        });
+      }
 
       const psicologo = await prisma.psicologo.findUnique({
-        where: { user_id: id },
+        where: { user_id: psicologoValidado.data },
       });
 
       if (!psicologo) {
         throw new NotFound("Psicólogo não encontrado.");
-      }
-
-      if (!agendamento.dataInicio || !agendamento.dataFim) {
-        throw new BadRequest("O agendamento não possui data de início ou data de fim definida.");
       }
 
       const ocupado = await temConflitoHorario(
@@ -89,158 +108,83 @@ export const aprovarSolicitacaoAgendamento = async (
         agendamento.dataFim
       );
 
+      console.log("RESULTADO DO CASO 1", ocupado)
       if (ocupado) {
         throw new Conflict(
           "O psicólogo selecionado já tem uma consulta nesse intervalo. Escolha outro psicólogo."
         );
       }
 
-       const agendamentoAtualizado = await prisma.agendamento.update({
-      where: { agendamento_id:id },
-      data: {
-        estado: EstadoAgendamento.PENDENTE_PAGAMENTO,
-        psicologo_id: psicologo.user_id,
-        observacao:observacao.data.observacao
-      },
-      include: {
-        paciente: {
-          include: {
-            user: {
-              select: { id: true, nome: true, sobrenome: true, email: true },
-            },
-          },
+      const agendamentoAtualizado = await prisma.agendamento.update({
+        where: { agendamento_id: id },
+        data: {
+          estado: EstadoAgendamento.PENDENTE_PAGAMENTO,
+          psicologo_id: psicologo.user_id,
+          observacao: observacao.data.observacao,
+          expiracaoReserva,
         },
-        psicologo: {
-          include: {
-            user: {
-              select: { id: true, nome: true, sobrenome: true, email: true },
-            },
-          },
-        },
-        pagamentos: true,
-        sessao: true,
-      },
-    });
+        include: includePadrao,
+      });
 
-    return res.status(200).json({
+      return res.status(200).json({
         message: "Agendamento aprovado e aguardando pagamento.",
         agendamento: agendamentoAtualizado,
       });
-
     }
 
-// Caso 2: Já existe psicologo_id atribuído
-    if (agendamento.psicologo_id) {
-        
-      const observacao = observacaoSchema.safeParse(req.body ?? {});
+    // Caso 2 / 3: Já existe psicologo_id atribuído
+    let psicologoAlvoId:string | null= agendamento.psicologo_id;
 
-      if (!observacao.success) {
+    const querTrocarPsicologo =
+      req.body?.id !== undefined && req.body?.id !== null && req.body?.id !== "";
+
+    if (querTrocarPsicologo) {
+      const idPsicologoSugerido = idParamSchema.safeParse(req.body.id);
+      if (!idPsicologoSugerido.success) {
         return res.status(400).json({
           message: "Parâmetro inválido.",
-          erros: z.flattenError(observacao.error).fieldErrors,
+          erros: z.flattenError(idPsicologoSugerido.error).fieldErrors,
         });
       }
 
-      const querTrocarPsicologo =
-        req.body?.id !== undefined && req.body?.id !== null && req.body?.id !== "";
+      if (idPsicologoSugerido.data !== agendamento.psicologo_id) {
+        const novoPsicologo = await prisma.psicologo.findUnique({
+          where: { user_id: idPsicologoSugerido.data },
+        });
 
-      if (querTrocarPsicologo) {
-        const id_psicologo_sugerido = idParamSchema.safeParse( req.body.id);
-
-        if (!id_psicologo_sugerido.success) {
-          return res.status(400).json({
-            message: "Parâmetro inválido.",
-            erros: z.flattenError(id_psicologo_sugerido.error).fieldErrors,
-          });
+        if (!novoPsicologo) {
+          throw new NotFound("Novo psicólogo não encontrado.");
         }
 
-        // Só valida disponibilidade e atualiza psicologo_id se for um psicólogo diferente do atual
-        if (id_psicologo_sugerido.data !== agendamento.psicologo_id) {
-          if (!agendamento.dataInicio || !agendamento.dataFim) {
-            throw new BadRequest("O agendamento não possui data de início ou data de fim definida.");
-          }
-
-          const novoPsicologo = await prisma.psicologo.findUnique({
-            where: { user_id: id_psicologo_sugerido.data },
-          });
-
-          if (!novoPsicologo) {
-            throw new NotFound("Novo psicólogo não encontrado.");
-          }
-
-          const ocupado = await temConflitoHorario(
-            novoPsicologo.user_id,
-            agendamento.dataInicio,
-            agendamento.dataFim
-          );
-
-          if (ocupado) {
-            throw new Conflict(
-              "O novo psicólogo selecionado já tem uma consulta nesse intervalo. Escolha outro psicólogo."
-            );
-          }
-
-          const agendamentoAtualizado = await prisma.agendamento.update({
-            where: { agendamento_id: id },
-            data: {
-              estado: EstadoAgendamento.PENDENTE_PAGAMENTO,
-              psicologo_id: novoPsicologo.user_id,
-              observacao: observacao.data.observacao,
-            },
-            include: {
-              paciente: {
-                include: {
-                  user: {
-                    select: { id: true, nome: true, sobrenome: true, email: true },
-                  },
-                },
-              },
-              psicologo: {
-                include: {
-                  user: {
-                    select: { id: true, nome: true, sobrenome: true, email: true },
-                  },
-                },
-              },
-              pagamentos: true,
-              sessao: true,
-            },
-          });
-
-          return res.status(200).json({
-            message: "Agendamento aprovado com alteração de psicólogo e aguardando pagamento.",
-            agendamento: agendamentoAtualizado,
-          });
-        }
+        psicologoAlvoId = novoPsicologo.user_id;
       }
-      // Se não houve troca (ou enviou o mesmo ID), cai no Caso 3 abaixo e aprova mantendo o psicólogo atual
     }
-    // Caso 3: Já tem psicologo_id e não houve troca -> mantém o update original sem alterar psicologo_id
+
+    
+    // Valida conflito de horário para o psicólogo final (atual ou novo)
+    const ocupado = await temConflitoHorario(
+      agendamento.psicologo_id!,
+      agendamento.dataInicio,
+      agendamento.dataFim
+    );
+
+    console.log("RESULTADO DO CASO 2", ocupado)
+
+    if (ocupado) {
+      throw new Conflict(
+        "O psicólogo já tem uma consulta nesse intervalo. Escolha outro horário ou psicólogo."
+      );
+    }
 
     const agendamentoAtualizado = await prisma.agendamento.update({
-      where: { agendamento_id:id },
+      where: { agendamento_id: id },
       data: {
         estado: EstadoAgendamento.PENDENTE_PAGAMENTO,
-        observacao:observacao.data.observacao
+        psicologo_id: psicologoAlvoId,
+        observacao: observacao.data.observacao,
+        expiracaoReserva,
       },
-      include: {
-        paciente: {
-          include: {
-            user: {
-              select: { id: true, nome: true, sobrenome: true, email: true },
-            },
-          },
-        },
-        psicologo: {
-          include: {
-            user: {
-              select: { id: true, nome: true, sobrenome: true, email: true },
-            },
-          },
-        },
-        pagamentos: true,
-        sessao: true,
-      },
+      include: includePadrao,
     });
 
     return res.status(200).json({
@@ -248,6 +192,15 @@ export const aprovarSolicitacaoAgendamento = async (
       agendamento: agendamentoAtualizado,
     });
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({
+        mensagem: "Dados inválidos.",
+        erros: error.message,
+      });
+    }
+    if (error instanceof ApiError) {
+      return res.status(error.status).json(error.message);
+    }
     console.error("Erro ao atualizar estado do agendamento:", error);
     return res.status(500).json({
       message: "Erro interno ao processar a atualização do agendamento.",
