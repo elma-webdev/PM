@@ -1,3 +1,12 @@
+import { EstadoAgendamento } from "../generated/prisma/enums.ts";
+import { prisma } from "../lib/prisma.ts";
+
+export function agoraAngolaISO(): string {
+  const offsetAngolaMs = 1 * 60 * 60 * 1000; // UTC+1
+  const dataAngola = new Date(Date.now() + offsetAngolaMs);
+  return dataAngola.toISOString().slice(0, 19) + "+01:00";
+}
+
 export function calcularDataFim(dataInicio: Date, duracaoMinutos: number): Date {
   return new Date(dataInicio.getTime() + duracaoMinutos * 60 * 1000);
 }
@@ -63,3 +72,30 @@ export function validarHorarioAtendimento(
 
   return { valido: true };
 }
+
+
+export const temConflitoHorario = async (
+  psicologoId: string,
+  dataInicio: Date,
+  dataFim: Date
+): Promise<boolean> => {
+  const conflito = await prisma.agendamento.findFirst({
+    where: {
+      psicologo_id: psicologoId,
+      AND: [
+        { dataInicio: { lt: dataFim } },
+        { dataFim: { gt: dataInicio } },
+      ],
+      OR: [
+        { estado: EstadoAgendamento.CONFIRMADO },
+        { estado: EstadoAgendamento.REMARCADO },
+        {
+          estado: EstadoAgendamento.PENDENTE_PAGAMENTO,
+          expiracaoReserva: { gt: new Date() },
+        },
+      ],
+    },
+  });
+
+  return Boolean(conflito);
+};

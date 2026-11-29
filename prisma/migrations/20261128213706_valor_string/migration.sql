@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "pagamentos" ALTER COLUMN "valor" DROP NOT NULL,
+ALTER COLUMN "valor" SET DATA TYPE TEXT;

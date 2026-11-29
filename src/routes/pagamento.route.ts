@@ -1,12 +1,12 @@
 import { Router } from 'express';
-import { atualizarPagamento, buscarPagamentoPorId, criarPagamento, listarPagamentos } from '../controller/pagamento/pagamento.ts';
+import { atualizarPagamento, buscarPagamentoPorId, gerarPagamentoReferencia, listarPagamentos } from '../controller/pagamento/pagamento.ts';
 
 
-const router = Router();
+const paymentRouter = Router();
 
-router.post('/pagamentos', criarPagamento);
-router.get('/pagamentos', listarPagamentos);
-router.get('/pagamentos/:id', buscarPagamentoPorId);
-router.patch('/pagamentos/:id', atualizarPagamento);
+paymentRouter.post('/pagamentos', gerarPagamentoReferencia);
+paymentRouter.get('/pagamentos', listarPagamentos);
+paymentRouter.get('/pagamentos/:id', buscarPagamentoPorId);
+paymentRouter.patch('/pagamentos/:id', atualizarPagamento);
 
-export default router;
+export default paymentRouter;

@@ -2,56 +2,68 @@ import { Request, Response } from 'express';
 import { prisma } from "../../../lib/prisma.ts";
 import { EstadoPagamento } from '../../../generated/prisma/enums.ts';
 import { Prisma } from '../../../generated/prisma/client.ts';
+import z from 'zod';
+import { ApiError, Conflict, NotFound } from '../../error-handler/api-error.ts';
+import { criarPagamentoSchema } from './type/pagamento.schema.ts';
+import { gerarReferenciaUnica } from '../../../helpers/gerar-referencia.ts';
+import { agoraAngolaISO } from '../../../helpers/date.function.ts';
 
-export const criarPagamento = async (req: Request, res: Response):Promise <any> => {
+export const gerarPagamentoReferencia = async (
+  req: Request,
+  res: Response
+): Promise<any> => {
   try {
-    const {
-      agendamento_id,
-      valor,
-      estado,
-      metodoPagamento,
-      referencia,
-      dataPagamento,
-    } = req.body;
 
-    // 1. Validações básicas
-    if (!agendamento_id || valor === undefined) {
+    const validacaoPagamento = criarPagamentoSchema.safeParse(req.body);
+
+    if (!validacaoPagamento.success) {
       return res.status(400).json({
-        error: 'Os campos agendamento_id e valor são obrigatórios.',
+        message: "Erro de validação.",
+        errors: z.flattenError(validacaoPagamento.error).fieldErrors,
       });
     }
 
-    // 2. Verifica se o agendamento existe
+    const {
+      agendamento_id,
+      estado,
+      metodoPagamento,
+      dataPagamento, 
+    } = validacaoPagamento.data;
+
     const agendamentoExiste = await prisma.agendamento.findUnique({
-      where: { agendamento_id },
+      where: { agendamento_id }
     });
 
     if (!agendamentoExiste) {
-      return res.status(404).json({ error: 'Agendamento não encontrado.' });
+      throw new NotFound("Agendamento não encontrado.")
     }
 
-    // 3. Se informou referência, verifica se já existe (pois é @unique)
-    if (referencia) {
-      const referenciaExiste = await prisma.pagamento.findUnique({
-        where: { referencia },
-      });
-
-      if (referenciaExiste) {
-        return res.status(400).json({
-          error: 'Já existe um pagamento registado com esta referência.',
-        });
-      }
+    if (agendamentoExiste.estado !== "PENDENTE_PAGAMENTO") {
+       throw new NotFound("Só é possível gerar referência de pagamento para agendamento pendente.")
     }
 
-    // 4. Cria o pagamento
+    if (
+      agendamentoExiste.expiracaoReserva &&
+      agendamentoExiste.expiracaoReserva <= new Date()
+    ) {
+       throw new NotFound("O prazo de reserva deste agendamento já expirou.")
+    }
+
+    const pagamentoExiste=await prisma.pagamento.findFirst({where: {estado: 'PENDENTE'}})
+
+    if(pagamentoExiste){
+      return res.status(200).json({referencia:pagamentoExiste.referencia})
+    }
+
+    const referencia = await gerarReferenciaUnica();
+
     const novoPagamento = await prisma.pagamento.create({
       data: {
         agendamento_id,
-        valor, // O Prisma aceita number ou string e converte para Decimal(10, 2)
-        estado: (estado as EstadoPagamento) || 'PENDENTE',
-        metodoPagamento: metodoPagamento || null,
-        referencia: referencia || null,
-        dataPagamento: dataPagamento ? new Date(dataPagamento) : null,
+        estado: estado ?? EstadoPagamento.PENDENTE,
+        metodoPagamento: metodoPagamento ?? null,
+        dataPagamento: dataPagamento ?? agoraAngolaISO(),
+        referencia:referencia
       },
       include: {
         agendamento: true,
@@ -60,8 +72,13 @@ export const criarPagamento = async (req: Request, res: Response):Promise <any> 
 
     return res.status(201).json(novoPagamento);
   } catch (error) {
-    console.error('Erro ao criar pagamento:', error);
-    return res.status(500).json({ error: 'Erro interno ao registar pagamento.' });
+    if (error instanceof ApiError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    console.error("Erro ao criar pagamento:", error);
+    return res.status(500).json({
+      message: "Erro interno ao criar pagamento.",
+    });
   }
 };
 
@@ -130,7 +147,7 @@ export const atualizarPagamento = async (req: Request, res: Response) => {
     const { estado, metodoPagamento, referencia, dataPagamento, valor } = req.body;
 
     const pagamentoExiste = await prisma.pagamento.findUnique({
-      where: { pagamento_id: id },
+      where: { pagamento_id: String(id) },
     });
 
     if (!pagamentoExiste) {
@@ -138,7 +155,7 @@ export const atualizarPagamento = async (req: Request, res: Response) => {
     }
 
     const pagamentoAtualizado = await prisma.pagamento.update({
-      where: { pagamento_id: id },
+      where: { pagamento_id: String(id) },
       data: {
         ...(estado && { estado: estado as EstadoPagamento }),
         ...(metodoPagamento !== undefined && { metodoPagamento }),
@@ -168,7 +185,7 @@ export const buscarPagamentoPorId = async (req: Request, res: Response) => {
     const { id } = req.params;
 
     const pagamento = await prisma.pagamento.findUnique({
-      where: { pagamento_id: id },
+      where: { pagamento_id: String(id) },
       include: {
         agendamento: true,
       },
