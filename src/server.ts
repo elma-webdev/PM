@@ -5,6 +5,8 @@ import dotenv from "dotenv";
 import jwt from "jsonwebtoken";
 import client from "./provider/redisConfig.ts";
 import app from "./app.ts"; 
+import { iniciarCronExpiracaoReservas } from "../helpers/expiracao_reserva.ts";
+import { iniciarCronsAgendamento } from "../helpers/lembrete_consulta.ts";
 
 dotenv.config();
 const server = createServer(app);
@@ -53,4 +55,6 @@ iovariable.on("connection", async (socket) => {
 if (process.env.NODE_ENV !== "test") {
  server.listen(port, () => {
  console.log(`Servidor rodando em http://localhost:${port}`);
+ iniciarCronExpiracaoReservas(60_000)
+ iniciarCronsAgendamento()
 })}

@@ -16,7 +16,7 @@ export const criarAgendamento = async (req: Request, res: Response): Promise<any
     }
 
     if (!paciente_id.success){
-       return res.status(400).json(paciente_id.error.message)
+      throw new BadRequest(paciente_id.error.message)
     }
 
 
@@ -110,10 +110,9 @@ export const criarAgendamento = async (req: Request, res: Response): Promise<any
       }
 
       if (!psicologoAlocadoId) {
-        return res.status(409).json({
-          mensagem:
-            "Não há psicólogo disponível com a preferência de género selecionada para este horário. Tente outro horário ou escolha outro psicólogo.",
-        });
+        throw new NotFound(
+            "Não há psicólogo disponível com a preferência de género selecionada para este horário. Tente outro horário ou escolha outro psicólogo."
+        );
       }
     }
 
@@ -129,10 +128,8 @@ export const criarAgendamento = async (req: Request, res: Response): Promise<any
 
       const ocupado = await temConflitoHorario(psicologo_id, dataInicio, dataFim);
       if (ocupado) {
-        return res.status(409).json({
-          mensagem:
-            "O psicólogo selecionado já tem uma consulta nesse intervalo. Por favor, escolha outro psicólogo.",
-        });
+        throw new Conflict(
+            "O psicólogo selecionado já tem uma consulta nesse intervalo. Por favor, escolha outro psicólogo.");
       }
 
       psicologoAlocadoId = psicologo_id;
@@ -167,8 +164,8 @@ export const criarAgendamento = async (req: Request, res: Response): Promise<any
       },
     });
 
-    await notificarPaciente({destinatario:agendamento.paciente_id, mensagem:"Agendamento solicitado com sucesso."})
-    await notificarSecretarias("Um usuario solicitou um novo agendamento de sessao")
+    await notificarPaciente({destinatario:agendamento.paciente_id, mensagem: `A sua solicitação de consulta foi recebida e aguarda aprovação da secretaria.`})
+    await notificarSecretarias(`Nova solicitação de agendamento para ${agendamento.dataInicio}. Aguarda aprovação.`)
 
     return res.status(201).json({
       mensagem: "Agendamento solicitado com sucesso.",
