@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Request, Response } from "express";
 import { prisma } from "../../../lib/prisma.ts";
 import { iovariable, userSockets } from "../../server.ts";
-import { BadRequest, Unauthorized } from "../../error-handler/api-error.ts";
+import { ApiError, BadRequest, Unauthorized } from "../../error-handler/api-error.ts";
 import { criarMensagemSchema, listarMensagensParamsSchema } from "./types/mensagem.schema.ts";
 import { includeUsuariosMensagem } from "../../../helpers/mensagem.helpers.ts";
 
@@ -55,19 +55,21 @@ export const criarMensagem = async (req: Request, res: Response): Promise<any> =
       mensagem: "Mensagem enviada com sucesso.",
       dados: mensagem,
     });
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        mensagem: "Dados inválidos.",
-        erros: error.message
+  }  catch(error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({
+          mensagem: "Dados inválidos.",
+          erros: error.message
+        });
+      }
+      if (error instanceof ApiError) {
+      return res.status(500).json({ message: error.message });
+    }
+      console.error("Erro ao criar agendamento:", error);
+      return res.status(500).json({
+        mensagem: "Erro interno ao criar agendamento.",
       });
     }
-
-    console.error("Erro ao criar mensagem:", error);
-    return res.status(500).json({
-      mensagem: "Erro interno ao enviar mensagem.",
-    });
-  }
 };
 
 export const listarMensagens = async (req: Request, res: Response): Promise<any> => {
@@ -111,21 +113,19 @@ export const listarMensagens = async (req: Request, res: Response): Promise<any>
       total: mensagens.length,
       mensagens,
     });
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        mensagem: "Parâmetro inválido.",
-        erros: error.flatten().fieldErrors,
+  }  catch(error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({
+          mensagem: "Dados inválidos.",
+          erros: error.message
+        });
+      }
+      if (error instanceof ApiError) {
+      return res.status(500).json({ message: error.message });
+    }
+      console.error("Erro ao criar agendamento:", error);
+      return res.status(500).json({
+        mensagem: "Erro interno ao criar agendamento.",
       });
     }
-
-    if (error instanceof Unauthorized) {
-      return res.status(401).json({ mensagem: error.message });
-    }
-
-    console.error("Erro ao listar mensagens:", error);
-    return res.status(500).json({
-      mensagem: "Erro interno ao carregar mensagens.",
-    });
-  }
 };

@@ -60,7 +60,7 @@ export async function UpdateReport(req: Request, res: Response): Promise<any> {
     const {id} = req.params
 
     const relatorio = await prisma.relatorio.update({
-      where: { relatorio_id: id },
+      where: { relatorio_id:String(id) },
       data: {
         analises,
         conclusao,

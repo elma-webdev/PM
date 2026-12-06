@@ -6,7 +6,7 @@ const biAngolanoRegex = /^\d{9}[A-Z]{2}\d{3}$/;
 const apenasLetrasRegex = /^[\p{L}\s]+$/u;
 
 export const userSchema = z.object({
-  photo: z.string().optional(),
+ photo: z.string().optional(),
  nome: z
     .string()
     .trim()

@@ -5,6 +5,7 @@ import { EstadoAgendamento } from "../../../generated/prisma/enums.ts";
 import { ApiError, BadRequest, Conflict, NotFound, Unauthorized } from "../../error-handler/api-error.ts";
 import { criarAgendamentoSchema, idParamSchema } from "./types/agenda.schema.ts";
 import { calcularDataFim, temConflitoHorario, validarHorarioAtendimento } from "../../../helpers/date.function.ts";
+import { notificarSecretarias, notificarPaciente } from "../../../helpers/notification.service.ts";
 
 export const criarAgendamento = async (req: Request, res: Response): Promise<any> => {
   try {
@@ -159,13 +160,15 @@ export const criarAgendamento = async (req: Request, res: Response): Promise<any
               select:{
                 email:true,
                 nome:true,
-                password:true
               }
             }
           },
         },
       },
     });
+
+    await notificarPaciente({destinatario:agendamento.paciente_id, mensagem:"Agendamento solicitado com sucesso."})
+    await notificarSecretarias("Um usuario solicitou um novo agendamento de sessao")
 
     return res.status(201).json({
       mensagem: "Agendamento solicitado com sucesso.",
