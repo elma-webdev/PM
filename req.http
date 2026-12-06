@@ -1,40 +1,48 @@
 ### Criar agendamento
 POST http://localhost:3000/api/agendamentos
 Content-Type: application/json
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjFjNjgwOTJlLTUzYWMtNDEwMC1hY2RmLWY4Y2Q0NDc1MzYwYiIsInJvbGUiOjAsIm5vbWUiOiJHaXNlbGUiLCJpYXQiOjE3OTU4OTkyNzMsImV4cCI6MTc5NTkwMDE3M30.Al9_Qz7UGZRFAEHosgHIZPoPKNSmD_PfmyhJS_DhSLc
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI2N2Y1ZjgwLTU5MDgtNDViYS04ODI0LWYxMzBkYTFiZDI3ZSIsInJvbGUiOjAsIm5vbWUiOiJMdWNhcyIsImlhdCI6MTc5NjU4NDIyOCwiZXhwIjoxNzk2NTg1MTI4fQ.0nHLIDvGSwVGx_hY-Mr0hZE1xp0EKCMF5ZZSh3j7oJY
 
 {
   "modo_sessao": 1,
   "psicologo_id": "18fc2830-ec1b-42a1-b095-4ee1a53dc54d",
-  "dataInicio": "2026-12-26T09:00:00+01:00",
-  "duracaoMinutos": 45
+  "dataInicio": "2026-12-10T09:00:00+01:00",
+  "duracaoMinutos": 45,
+  "valor": "45000"
 }
 
 ### buscar sessao
 GET http://localhost:3000/api/agendamentos?estado=PENDENTE_PAGAMENTO
 Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjNlMDc0MGU3LWUzMzEtNDU5NC1iNjllLTgwZjA0Njg2YzgwNiIsInJvbGUiOjAsIm5vbWUiOiJBbmEiLCJpYXQiOjE3OTU4MTY4MDQsImV4cCI6MTc5NTgxNzcwNH0.LOoIm85ICkO5pjcMe1MFET5D4HOCMjjrGEYy78JeAFM
 
-### pacientes sessao
-PUT http://localhost:3000/api/agendamentos/5d86a2f4-d2e7-47fa-9bb5-3bdb5cebf028
+### aceitar pacientes sessao
+PUT http://localhost:3000/api/agendamentos/815dcb31-fdae-48b5-83fa-2a8a27ffd100
 Content-Type: application/json
 
 {
-  "psicologo_id":"18fc2830-ec1b-42a1-b095-4ee1a53dc54d",
   "observacao":"Marcacao da primeira consulta de psicologia."
 }
 
-###
+### gerar referencia de pagamento para um agendamento
 
 POST http://localhost:3000/api/pagamentos
 Content-Type: application/json
 
 {
-  "agendamento_id":"5d86a2f4-d2e7-47fa-9bb5-3bdb5cebf028",
-  "valor":45.84
+  "agendamento_id":"815dcb31-fdae-48b5-83fa-2a8a27ffd100"
 }
 
-###
-GET http://localhost:3000/api/pagamentos
+### buscar pagamento por id
+GET http://localhost:3000/api/pagamentos/41a7fa25-1203-441c-9878-473638128c24
 
 
-###
+### confirmar pagamento
+
+PUT http://localhost:3000/api/pagamentos/41a7fa25-1203-441c-9878-473638128c24
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6Ijk0YzdhMWY3LWMyZDItNDRjMS05NGNkLTMxN2FmNzZmNjIyZSIsInJvbGUiOjAsIm5vbWUiOiJTYXJhIiwiaWF0IjoxNzk2NDI4NzYxLCJleHAiOjE3OTY0Mjk2NjF9.ApG-nvTFb_THSODBqxTY1VEUresqIJsLcapLMg-Wsxo
+
+{
+  "referencia": "207554698",
+  "valor": "45000"
+}

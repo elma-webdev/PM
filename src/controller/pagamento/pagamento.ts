@@ -1,10 +1,10 @@
 import { Request, Response } from 'express';
 import { prisma } from "../../../lib/prisma.ts";
-import { EstadoPagamento } from '../../../generated/prisma/enums.ts';
+import { EstadoAgendamento, EstadoPagamento } from '../../../generated/prisma/enums.ts';
 import { Prisma } from '../../../generated/prisma/client.ts';
 import z from 'zod';
-import { ApiError, Conflict, NotFound } from '../../error-handler/api-error.ts';
-import { criarPagamentoSchema } from './type/pagamento.schema.ts';
+import { ApiError, BadRequest, Conflict, NotFound } from '../../error-handler/api-error.ts';
+import { confirmarReferenciaSchema, criarPagamentoSchema } from './type/pagamento.schema.ts';
 import { gerarReferenciaUnica } from '../../../helpers/gerar-referencia.ts';
 import { agoraAngolaISO } from '../../../helpers/date.function.ts';
 
@@ -27,7 +27,6 @@ export const gerarPagamentoReferencia = async (
       agendamento_id,
       estado,
       metodoPagamento,
-      dataPagamento, 
     } = validacaoPagamento.data;
 
     const agendamentoExiste = await prisma.agendamento.findUnique({
@@ -39,7 +38,7 @@ export const gerarPagamentoReferencia = async (
     }
 
     if (agendamentoExiste.estado !== "PENDENTE_PAGAMENTO") {
-       throw new NotFound("Só é possível gerar referência de pagamento para agendamento pendente.")
+       throw new NotFound("Só é possível gerar referência para agendamento de sessoes pendente.")
     }
 
     if (
@@ -49,10 +48,10 @@ export const gerarPagamentoReferencia = async (
        throw new NotFound("O prazo de reserva deste agendamento já expirou.")
     }
 
-    const pagamentoExiste=await prisma.pagamento.findFirst({where: {estado: 'PENDENTE'}})
+    const pagamentoExiste=await prisma.pagamento.findFirst({where: {estado: 'PENDENTE', agendamento_id}})
 
     if(pagamentoExiste){
-      return res.status(200).json({referencia:pagamentoExiste.referencia})
+      return res.status(200).json({referencia:pagamentoExiste.referencia, id:pagamentoExiste.pagamento_id})
     }
 
     const referencia = await gerarReferenciaUnica();
@@ -62,7 +61,7 @@ export const gerarPagamentoReferencia = async (
         agendamento_id,
         estado: estado ?? EstadoPagamento.PENDENTE,
         metodoPagamento: metodoPagamento ?? null,
-        dataPagamento: dataPagamento ?? agoraAngolaISO(),
+        dataPagamento: null,
         referencia:referencia
       },
       include: {
@@ -138,44 +137,6 @@ export const listarPagamentos = async (req: Request, res: Response) => {
   }
 };
 
-/**
- * Atualiza o estado ou dados de um pagamento (ex: confirmar pagamento)
- */
-export const atualizarPagamento = async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { estado, metodoPagamento, referencia, dataPagamento, valor } = req.body;
-
-    const pagamentoExiste = await prisma.pagamento.findUnique({
-      where: { pagamento_id: String(id) },
-    });
-
-    if (!pagamentoExiste) {
-      return res.status(404).json({ error: 'Pagamento não encontrado.' });
-    }
-
-    const pagamentoAtualizado = await prisma.pagamento.update({
-      where: { pagamento_id: String(id) },
-      data: {
-        ...(estado && { estado: estado as EstadoPagamento }),
-        ...(metodoPagamento !== undefined && { metodoPagamento }),
-        ...(referencia !== undefined && { referencia }),
-        ...(valor !== undefined && { valor }),
-        // Se mudou o estado para PAGO e não enviou data, preenche com a data atual
-        ...(dataPagamento
-          ? { dataPagamento: new Date(dataPagamento) }
-          : estado === 'PAGO' && !pagamentoExiste.dataPagamento
-          ? { dataPagamento: new Date() }
-          : {}),
-      },
-    });
-
-    return res.status(200).json(pagamentoAtualizado);
-  } catch (error) {
-    console.error('Erro ao atualizar pagamento:', error);
-    return res.status(500).json({ error: 'Erro interno ao atualizar pagamento.' });
-  }
-};
 
 /**
  * Busca um único pagamento pelo ID
@@ -199,5 +160,96 @@ export const buscarPagamentoPorId = async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Erro ao buscar pagamento:', error);
     return res.status(500).json({ error: 'Erro interno ao buscar pagamento.' });
+  }
+};
+
+
+
+export const confirmarPagamentoReferencia = async (
+  req: Request,
+  res: Response
+): Promise<any> => {
+  try {
+    const parsed = confirmarReferenciaSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      return res.status(400).json({
+        message: "Dados de confirmação inválidos.",
+        errors: z.flattenError(parsed.error).fieldErrors,
+      });
+    }
+
+    const { referencia, valor } = parsed.data;
+    const agora = new Date();
+
+    const pagamento = await prisma.pagamento.findUnique({
+      where: { referencia },
+      include: { agendamento: true },
+    });
+
+    if (!pagamento) {
+      throw new NotFound( "Referência de pagamento não encontrada.");
+    }
+
+    // Idempotência: se já foi pago, devolve sucesso sem duplicar alterações
+    if (pagamento.estado === EstadoPagamento.CONFIRMADO) {
+      return res.status(200).json({
+        message: "Pagamento já confirmado anteriormente.",
+      });
+    }
+
+    if (valor !== undefined) {
+      const valorEsperado = Number(pagamento.agendamento.valor);
+      if (Math.abs(Number(valor) - valorEsperado) > 0.001) {
+        throw new BadRequest(
+         `Montante inválido. Esperado: ${valorEsperado}.`,
+        );
+      }
+    }
+
+    if (
+      pagamento.agendamento.expiracaoReserva &&
+      pagamento.agendamento.expiracaoReserva <= agora
+    ) {
+      return res.status(400).json({
+        message: "O prazo de reserva expirou. Gere um novo agendamento.",
+      });
+    }
+
+    const resultado = await prisma.$transaction(async (tx) => {
+      const pagamentoAtualizado = await tx.pagamento.update({
+        where: { pagamento_id: pagamento.pagamento_id },
+        data: {
+          estado: EstadoPagamento.CONFIRMADO,
+          dataPagamento: agoraAngolaISO(),
+          valor
+        },
+      });
+
+      const agendamentoAtualizado = await tx.agendamento.update({
+        where: { agendamento_id: pagamento.agendamento_id },
+        data: {
+          estado: EstadoAgendamento.CONFIRMADO,
+        },
+      });
+
+      return {
+        pagamento: pagamentoAtualizado,
+        agendamento: agendamentoAtualizado,
+      };
+    });
+
+    return res.status(200).json({
+      message: "Pagamento confirmado e agendamento atualizado para CONFIRMADO.",
+      ...resultado,
+    });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    console.error("Erro ao confirmar pagamento por referência:", error);
+    return res.status(500).json({
+      message: "Erro interno ao confirmar pagamento.",
+    });
   }
 };

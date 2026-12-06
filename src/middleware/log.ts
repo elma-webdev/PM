@@ -1,9 +1,8 @@
 // middlewares/logMiddleware.ts
 import { Request, Response, NextFunction } from "express";
-import { PrismaClient } from "../generated/prisma";
+import { prisma } from "../../lib/prisma.ts";
 
 
-const prisma = new PrismaClient();
 
 export function logMiddleware(tipo: number, mensagem: string) {
   return async (req: Request, res: Response, next: NextFunction) => {

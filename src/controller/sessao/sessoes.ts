@@ -14,28 +14,29 @@ export const criarSessao = async (req: Request, res:Response):Promise <any>=> {
   try {
     const sessao = sessao_schema.safeParse(req.body);
 
-    if (!sessao.success){
-      return res.status(400).json({
-        mensagem: sessao.error?.message
-      });
-    }
+    if (!sessao.success) {
+          return res.status(400).json({
+            message: "Erro de validação.",
+            errors: z.flattenError(sessao.error).fieldErrors,
+          });
+        }
 
     const {agendamento_id, status}= sessao.data
 
     const agendamentoExiste = await prisma.agendamento.findFirst({
-      where: { agendamento_id, estado:"PENDENTE_PAGAMENTO"}
+      where: { agendamento_id, estado:"CONFIRMADO"}
     });
 
     if (!agendamentoExiste) {
-      return res.status(404).json({ error: 'Agendamento não encontrado.' });
+      throw new NotFound( 'Agendamento não encontrado.');
     }
     
     const sessaoExistente = await prisma.sessao.findUnique({
-      where: { agendamento_id }
+      where: { agendamento_id, estado:"CONFIRMADO" }
     });
 
     if (sessaoExistente) {
-      return res.status(400).json({ error: 'Já existe uma sessão para este agendamento.' });
+      throw new Conflict('Já existe uma sessão para este agendamento.');
     }
 
     let extra_data: Prisma.InputJsonValue | undefined = undefined;
@@ -73,12 +74,6 @@ export const criarSessao = async (req: Request, res:Response):Promise <any>=> {
 
     return res.status(201).json(novaSessao);
   } catch(error) {
-      if (error instanceof z.ZodError) {
-        return res.status(400).json({
-          mensagem: "Dados inválidos.",
-          erros: error.message
-        });
-      }
       if (error instanceof ApiError) {
       return res.status(500).json({ message: error.message });
     }
@@ -137,10 +132,15 @@ export const visualizarSessoesPorData = async (req: Request, res:Response):Promi
       total: sessoes.length,
       sessoes
     });
-  } catch (error) {
-    console.error('Erro ao buscar sessões por data:', error);
-    return res.status(500).json({ error: 'Erro interno ao buscar sessões.' });
-  }
+  } catch(error) {
+      if (error instanceof ApiError) {
+      return res.status(500).json({ message: error.message });
+    }
+      console.error("Erro ao criar agendamento:", error);
+      return res.status(500).json({
+        mensagem: "Erro interno ao criar agendamento.",
+      });
+    }
 };
 
 

@@ -4,7 +4,6 @@ import { createLog } from "../../utils/fcuntion.log.js";
 import jsonwebtoken from "jsonwebtoken";
 import dotenv from "dotenv";
 import { ApiError, BadRequest, NotFound, Unauthorized } from "../error-handler/api-error.js";
-import { createHash } from "crypto";
 import { refresh_token } from "../provider/refresh_token_generate.js";
 import { userLoginSchema } from "./types/triagem.zod.js";
 import dayjs from "dayjs";
@@ -38,7 +37,7 @@ export const loginUser = async function (
     });
 
     if (!doesUserExists) {
-      throw new BadRequest("O e-mail ou a senha está incorreto.");
+      throw new BadRequest("Credenciais inválidas.");
     }
 
     // 🚫 Bloqueio direto no login
@@ -55,7 +54,7 @@ export const loginUser = async function (
     const senhaValida = await bcrypt.compare(password, doesUserExists.password);
 
     if (!senhaValida) {
-   throw new BadRequest("Email ou senha inválidos.");
+   throw new BadRequest("Credenciais inválidas.");
   }
 
     const token = jsonwebtoken.sign(
@@ -101,9 +100,8 @@ export const loginUser = async function (
       if (error instanceof ApiError) {
       return res.status(500).json({ message: error.message });
     }
-      console.error("Erro ao criar agendamento:", error);
       return res.status(500).json({
-        mensagem: "Erro interno ao criar agendamento.",
+        mensagem: "Erro interno no servidor",
       });
     }
   };
@@ -128,6 +126,10 @@ export const logoutUser = async (req: Request, res: Response): Promise<any> => {
     await createLog("Usuário deslogado", 11, id);
     return res.status(200).json({ message: "Logout realizado com sucesso." });
   } catch (error) {
+
+    if (error instanceof ApiError) {
+      return res.status(500).json({ message: error.message });
+    }
     console.error("Erro no logout:", error);
     return res.status(500).json({ message: "Erro ao realizar logout." });
   }

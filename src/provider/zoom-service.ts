@@ -90,7 +90,7 @@ export const generateZoomMeeting = async ( inicio?: Date, tipo?: number, duracao
                         },
                         calendar_type: 1,
                         contact_email: "jujap2024@gmail.com",
-                        contact_name: "Juelma Pereira- Osande Platform",
+                        contact_name: "Osande Platform",
                         email_notification: true,
                         encryption_type: "enhanced_encryption",
                         focus_mode: true,
