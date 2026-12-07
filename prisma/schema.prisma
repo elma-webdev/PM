@@ -54,7 +54,7 @@ model Agendamento {
   valor String?
 
   expiracaoReserva DateTime?
-
+  lembreteEnviado Boolean? @default(false)
   pagamentos Pagamento[]
   sessao Sessao?
 

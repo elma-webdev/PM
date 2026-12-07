@@ -99,3 +99,15 @@ export const temConflitoHorario = async (
 
   return Boolean(conflito);
 };
+
+
+export function formatarDataHoraAngola(data: Date): string {
+  return new Intl.DateTimeFormat("pt-AO", {
+    timeZone: "Africa/Luanda",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(data);
+}

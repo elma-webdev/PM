@@ -5,7 +5,29 @@ import { EstadoAgendamento } from "../../../generated/prisma/enums.ts";
 import { ApiError, BadRequest, Conflict, NotFound, Unauthorized } from "../../error-handler/api-error.ts";
 import { idParamSchema, observacaoSchema } from "./types/agenda.schema.ts";
 import { temConflitoHorario } from "../../../helpers/date.function.ts";
+import { notificarPaciente } from "../../../helpers/notification.service.ts";
 
+
+ export const includePadrao = {
+      paciente: {
+        include: {
+          user: {
+            select: { id: true, nome: true, sobrenome: true, email: true },
+          },
+        },
+      },
+      psicologo: {
+        select: {
+          numero_ordem: true,
+          nbi:true,
+          user: {
+            select: { id: true, nome: true, sobrenome: true, email: true },
+          },
+        },
+      },
+      pagamentos: true,
+      sessao: true,
+    };
 
 export const aprovarSolicitacaoAgendamento = async (
   req: Request,
@@ -42,9 +64,7 @@ export const aprovarSolicitacaoAgendamento = async (
     });
 
     if (!agendamento) {
-      return res.status(404).json({
-        message: "Agendamento não encontrado.",
-      });
+      throw new NotFound("Agendamento não encontrado.");
     }
 
     if (agendamento.estado !== EstadoAgendamento.SOLICITADO) {
@@ -56,27 +76,6 @@ export const aprovarSolicitacaoAgendamento = async (
     if (!agendamento.dataInicio || !agendamento.dataFim) {
       throw new BadRequest("O agendamento não possui data de início ou data de fim definida.");
     }
-
-    const includePadrao = {
-      paciente: {
-        include: {
-          user: {
-            select: { id: true, nome: true, sobrenome: true, email: true },
-          },
-        },
-      },
-      psicologo: {
-        select: {
-          numero_ordem: true,
-          nbi:true,
-          user: {
-            select: { id: true, nome: true, sobrenome: true, email: true },
-          },
-        },
-      },
-      pagamentos: true,
-      sessao: true,
-    };
 
     // Caso 1: Sem psicologo_id definido -> exige psicologo_id no body
     if (!agendamento.psicologo_id  && !agendamento.pref_genero) {
@@ -115,6 +114,7 @@ export const aprovarSolicitacaoAgendamento = async (
         );
       }
 
+
       const agendamentoAtualizado = await prisma.agendamento.update({
         where: { agendamento_id: id },
         data: {
@@ -123,8 +123,10 @@ export const aprovarSolicitacaoAgendamento = async (
           observacao: observacao.data.observacao,
           expiracaoReserva,
         },
-        include: includePadrao,
+        include:includePadrao
       });
+
+      await notificarPaciente({destinatario: agendamento.paciente_id, mensagem:`O seu agendamento para ${agendamentoAtualizado.dataInicio} com o profissional ${agendamentoAtualizado.psicologo?.user.nome} ${agendamentoAtualizado.psicologo?.user.sobrenome} foi aprovado! Efetue o pagamento em até 30 minutos`})
 
       return res.status(200).json({
         message: "Agendamento aprovado e aguardando pagamento.",
@@ -186,6 +188,8 @@ export const aprovarSolicitacaoAgendamento = async (
       },
       include: includePadrao,
     });
+
+    await notificarPaciente({destinatario: agendamento.paciente_id, mensagem:` ${agendamentoAtualizado.paciente.user.nome}, o seu agendamento para ${agendamentoAtualizado.dataInicio} com o profissional ${agendamentoAtualizado.psicologo?.user.nome} ${agendamentoAtualizado.psicologo?.user.sobrenome} foi aprovado! Efetue o pagamento em até 30 minutos`})
 
     return res.status(200).json({
       message: "Agendamento aprovado e aguardando pagamento.",

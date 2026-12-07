@@ -3,10 +3,12 @@ import { prisma } from "../../../lib/prisma.ts";
 import { EstadoAgendamento, EstadoPagamento } from '../../../generated/prisma/enums.ts';
 import { Prisma } from '../../../generated/prisma/client.ts';
 import z from 'zod';
-import { ApiError, BadRequest, Conflict, NotFound } from '../../error-handler/api-error.ts';
+import { ApiError, BadRequest, Conflict, NotFound, UnprocessableEntity } from '../../error-handler/api-error.ts';
 import { confirmarReferenciaSchema, criarPagamentoSchema } from './type/pagamento.schema.ts';
 import { gerarReferenciaUnica } from '../../../helpers/gerar-referencia.ts';
 import { agoraAngolaISO } from '../../../helpers/date.function.ts';
+import { notificarPaciente, notificarPsicologo, notificarSecretarias } from '../../../helpers/notification.service.ts';
+import { includePadrao } from '../agendamento/aceitar_agendamento.ts';
 
 export const gerarPagamentoReferencia = async (
   req: Request,
@@ -45,7 +47,8 @@ export const gerarPagamentoReferencia = async (
       agendamentoExiste.expiracaoReserva &&
       agendamentoExiste.expiracaoReserva <= new Date()
     ) {
-       throw new NotFound("O prazo de reserva deste agendamento já expirou.")
+      throw new UnprocessableEntity(
+      "O prazo de reserva expirou. Gere um novo agendamento.");
     }
 
     const pagamentoExiste=await prisma.pagamento.findFirst({where: {estado: 'PENDENTE', agendamento_id}})
@@ -68,6 +71,8 @@ export const gerarPagamentoReferencia = async (
         agendamento: true,
       },
     });
+
+    await notificarSecretarias(`Uma nova referência foi gerada no sistema.`)
 
     return res.status(201).json(novoPagamento);
   } catch (error) {
@@ -211,9 +216,8 @@ export const confirmarPagamentoReferencia = async (
       pagamento.agendamento.expiracaoReserva &&
       pagamento.agendamento.expiracaoReserva <= agora
     ) {
-      return res.status(400).json({
-        message: "O prazo de reserva expirou. Gere um novo agendamento.",
-      });
+      throw new UnprocessableEntity(
+      "O prazo de reserva expirou. Gere um novo agendamento.");
     }
 
     const resultado = await prisma.$transaction(async (tx) => {
@@ -231,17 +235,26 @@ export const confirmarPagamentoReferencia = async (
         data: {
           estado: EstadoAgendamento.CONFIRMADO,
         },
+        include:includePadrao
       });
 
       return {
         pagamento: pagamentoAtualizado,
         agendamento: agendamentoAtualizado,
+        paciente: agendamentoAtualizado.paciente?.user,
+        psicologo: agendamentoAtualizado.psicologo
       };
     });
 
+    await notificarPaciente({destinatario: resultado.paciente.id, mensagem:`Pagamento confirmado! A sua consulta ${resultado.agendamento.modo_sessao == 0 ? "online": "presencial"} está marcada para ${resultado.agendamento.dataInicio}.`})
+
+    await notificarPsicologo({destinatario: String(resultado.psicologo?.user.id), mensagem:`Tem uma consulta ${resultado.agendamento.modo_sessao == 0 ? "online": "presencial"} de ${resultado.agendamento.duracaoMinutos} marcada para ${resultado.agendamento.dataInicio} com o paciente ${resultado.paciente.nome} ${resultado.paciente.sobrenome}.`})
+
+    await notificarSecretarias(`Consulta marcada com o paciente ${resultado.paciente?.nome} ${resultado.paciente.sobrenome} e o psicologo${resultado.psicologo?.user.nome} em ${resultado.agendamento.dataInicio}} `)
+
     return res.status(200).json({
       message: "Pagamento confirmado e agendamento atualizado para CONFIRMADO.",
-      ...resultado,
+      resultado,
     });
   } catch (error) {
     if (error instanceof ApiError) {
