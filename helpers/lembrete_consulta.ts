@@ -2,15 +2,8 @@ import { EstadoAgendamento } from "../generated/prisma/enums.ts";
 import { prisma } from "../lib/prisma.ts";
 import { includePadrao } from "../src/controller/agendamento/aceitar_agendamento.ts";
 import { iovariable, userSockets } from "../src/server.ts";
+import { formatarDataHoraAngola } from "./date.function.ts";
 
-
-function formatarHoraAngola(data: Date): string {
-  return new Intl.DateTimeFormat("pt-AO", {
-    timeZone: "Africa/Luanda",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(data);
-}
 
 export async function processarLembretesPreConsulta() {
   const agora = new Date();
@@ -46,7 +39,7 @@ export async function processarLembretesPreConsulta() {
 
     if (atualizado.count === 0) continue;
 
-    const horaInicio = formatarHoraAngola(new Date(agendamento.dataInicio));
+    const horaInicio = formatarDataHoraAngola(new Date(agendamento.dataInicio));
     const nomePsicologo = agendamento.psicologo?.user?.nome ?? "seu psicólogo(a)";
     const pacienteUserId = agendamento.paciente?.user_id ?? agendamento.paciente?.user?.id;
 

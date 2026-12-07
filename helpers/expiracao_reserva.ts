@@ -1,18 +1,10 @@
 import { EstadoAgendamento, EstadoPagamento } from "../generated/prisma/enums.ts";
 import { prisma } from "../lib/prisma.ts";
 import { includePadrao } from "../src/controller/agendamento/aceitar_agendamento.ts";
+import { formatarDataHoraAngola } from "./date.function.ts";
 import { notificarPaciente, notificarSecretarias } from "./notification.service.ts";
 
-function formatarDataHoraAngola(data: Date): string {
-  return new Intl.DateTimeFormat("pt-AO", {
-    timeZone: "Africa/Luanda",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(data);
-}
+
 
 export async function processarExpiracaoReservas() {
   const agora = new Date();
